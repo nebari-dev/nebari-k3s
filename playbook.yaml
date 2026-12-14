@@ -40,7 +40,7 @@
   tasks:
     - name: Apply per-group node labels from inventory group membership
       ansible.builtin.command: >-
-        {{ k3s_binary_path | default('k3s') }} kubectl label node {{ inventory_hostname }}
+        {{ k3s_binary_path | default('/usr/local/bin/k3s') }} kubectl label node {{ inventory_hostname }}
         {{ nebari_node_group_label_prefix }}{{ item }}={{ nebari_node_group_label_value }} --overwrite
       loop: "{{ group_names | difference(nebari_label_exclude_groups) }}"
       delegate_to: "{{ groups['master'][0] }}"

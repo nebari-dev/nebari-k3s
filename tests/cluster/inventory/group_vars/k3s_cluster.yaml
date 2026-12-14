@@ -1,0 +1,22 @@
+---
+# Variables for the throwaway test cluster built by tests/cluster/vms.sh.
+ansible_user: ci
+ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+k3s_version: v1.36.7+k3s1
+k3s_token: citesttoken0123456789
+
+# Every VM gets a single NIC, renamed to eth0 by cloud-init.
+flannel_iface: eth0
+
+# No kube-vip in the test cluster: the API endpoint is the first server's address.
+apiserver_endpoint: 192.168.56.11
+
+extra_server_args: >-
+  --tls-san {{ apiserver_endpoint }}
+  --disable traefik
+  --write-kubeconfig-mode 644
+  --flannel-iface={{ flannel_iface }}
+
+extra_agent_args: >-
+  --flannel-iface={{ flannel_iface }}

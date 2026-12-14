@@ -172,3 +172,7 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Test cluster working files
+tests/cluster/.work/
+tests/cluster/inventory/hosts.ini
