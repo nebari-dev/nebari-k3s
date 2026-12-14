@@ -170,6 +170,7 @@
     zone: public
     immediate: yes
   loop:
+    - 8472 # flannel VXLAN (pod traffic between nodes)
     - 8473
     - 51820
     - 51821
