@@ -1,0 +1,21 @@
+---
+#################################
+# Node identity
+#################################
+
+# k3s uses the OS hostname as the Kubernetes node name unless told otherwise. If
+# the hostname later changes (for example short name -> FQDN by a config-management
+# run), the next k3s start registers a brand-new Node: the original goes NotReady
+# and everything tied to its name (node labels, local-path volume affinity, etcd
+# membership) is stranded. Pinning node-name in /etc/rancher/k3s/config.yaml makes
+# the cluster independent of the OS hostname. On by default.
+k3s_pin_node_identity: true
+
+# Node name to pin. The playbook already assumes the inventory name is the node
+# name (join check, node-group labels), so that is the default.
+k3s_node_name: "{{ inventory_hostname }}"
+
+# Node IP to pin. Empty = use the IPv4 address of flannel_iface when it can be
+# determined, otherwise leave node-ip out and let k3s choose. Pinning matters when
+# the interface carries more than one address (for example a kube-vip VIP).
+k3s_node_ip: ""
