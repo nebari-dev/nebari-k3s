@@ -221,3 +221,73 @@
     create: yes
     state: present
   when: ansible_facts['os_family'] == "RedHat"
+
+# =====================================================================
+# Pin the k3s node identity (independent of the OS hostname)
+# =====================================================================
+# Written before k3s is installed; both `k3s server` and `k3s agent` read
+# /etc/rancher/k3s/config.yaml. Only node-name / node-ip are managed here, so the
+# file can carry other settings too.
+- name: Resolve the node IP to pin
+  ansible.builtin.set_fact:
+    k3s_node_ip_resolved: >-
+      {{ k3s_node_ip
+         or (ansible_facts[(flannel_iface | default('')) | replace('-', '_')] | default({})).get('ipv4', {}).get('address', '') }}
+  when: k3s_pin_node_identity | bool
+
+# A node that already joined keeps whatever name it registered with. Pinning a
+# different one would re-register it as a new Node on the next k3s restart, so
+# refuse instead of guessing.
+- name: Check whether this node has already joined a cluster
+  ansible.builtin.stat:
+    path: /etc/rancher/node/password
+  register: k3s_node_registered
+  when: k3s_pin_node_identity | bool
+
+- name: Read the node-name already pinned, if any
+  ansible.builtin.command: grep -E '^node-name:' /etc/rancher/k3s/config.yaml
+  register: k3s_node_name_pinned
+  changed_when: false
+  failed_when: false
+  when: k3s_pin_node_identity | bool
+
+- name: Refuse to rename a node that has already joined
+  ansible.builtin.assert:
+    that:
+      - k3s_node_name in [ansible_facts['hostname'], ansible_facts['fqdn'], ansible_facts['nodename']]
+    fail_msg: >-
+      This node has already joined a cluster and has no pinned node-name, and
+      k3s_node_name ({{ k3s_node_name }}) matches none of its hostnames. Set
+      k3s_node_name for this host to the name shown by `kubectl get nodes`, or
+      set k3s_pin_node_identity to false.
+  when:
+    - k3s_pin_node_identity | bool
+    - k3s_node_registered.stat.exists
+    - k3s_node_name_pinned.rc != 0
+
+- name: Ensure /etc/rancher/k3s exists
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+  when: k3s_pin_node_identity | bool
+
+- name: Pin node-name in the k3s config
+  ansible.builtin.lineinfile:
+    path: /etc/rancher/k3s/config.yaml
+    regexp: '^node-name:'
+    line: "node-name: {{ k3s_node_name }}"
+    create: true
+    mode: "0600"
+  when: k3s_pin_node_identity | bool
+
+- name: Pin node-ip in the k3s config
+  ansible.builtin.lineinfile:
+    path: /etc/rancher/k3s/config.yaml
+    regexp: '^node-ip:'
+    line: "node-ip: {{ k3s_node_ip_resolved }}"
+    create: true
+    mode: "0600"
+  when:
+    - k3s_pin_node_identity | bool
+    - k3s_node_ip_resolved | length > 0
