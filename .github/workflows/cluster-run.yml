@@ -1,0 +1,95 @@
+name: Cluster run
+
+# Runs the playbook end to end against real virtual machines (KVM on the runner)
+# and checks the cluster it produces. See docs/testing.md.
+
+on:
+  pull_request:
+    paths:
+      - 'playbook.yaml'
+      - 'roles/**'
+      - 'group_vars/**'
+      - 'requirements.yml'
+      - 'tests/cluster/**'
+      - '.github/workflows/cluster-run.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cluster-run-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ANSIBLE_HOST_KEY_CHECKING: "False"
+  ANSIBLE_FORCE_COLOR: "1"
+
+jobs:
+  syntax:
+    name: Playbook syntax
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ansible
+        run: |
+          pipx install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+      - name: Syntax check
+        run: |
+          printf '[master]\nm1\n[node]\nw1\n[k3s_cluster:children]\nmaster\nnode\n' > /tmp/hosts.ini
+          ansible-playbook -i /tmp/hosts.ini playbook.yaml --syntax-check
+
+  cluster:
+    name: ${{ matrix.scenario }} / ${{ matrix.os }}
+    needs: syntax
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {scenario: single, os: ubuntu, experimental: false}
+          - {scenario: ha,     os: ubuntu, experimental: false}
+          - {scenario: single, os: rocky,  experimental: true}
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+      OS: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+          pipx install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+
+      - name: Start virtual machines
+        run: tests/cluster/vms.sh up
+
+      - name: Run the playbook
+        run: ansible-playbook -i tests/cluster/inventory/hosts.ini playbook.yaml
+
+      - name: Verify the cluster
+        run: tests/cluster/verify.sh cluster
+
+      - name: Run the playbook again
+        run: ansible-playbook -i tests/cluster/inventory/hosts.ini playbook.yaml
+
+      - name: Verify after the second run
+        run: tests/cluster/verify.sh cluster
+
+      - name: Change hostnames and restart k3s
+        run: tests/cluster/verify.sh rename
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          tests/cluster/verify.sh diagnose || true
+          for f in tests/cluster/.work/*.console.log; do
+            echo "=================== $f"; sudo tail -n 40 "$f" || true
+          done
