@@ -20,3 +20,7 @@ extra_server_args: >-
 
 extra_agent_args: >-
   --flannel-iface={{ flannel_iface }}
+
+# Exercises node_sysctls; verify.sh reads the value back on every node.
+node_sysctls:
+  fs.inotify.max_user_instances: 1031

@@ -109,8 +109,39 @@
       net.bridge.bridge-nf-call-iptables = 1
     mode: '0644'
 
+# Extra kernel settings chosen per deployment (node_sysctls). The file name sorts
+# after the distribution's own files in /usr/lib/sysctl.d, so these values win.
+- name: Write extra kernel settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-nebari-k3s.conf
+    content: |
+      # Managed by nebari-k3s (node_sysctls). Changes here are overwritten.
+      {% for key, value in node_sysctls | dictsort %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+    mode: '0644'
+  when: node_sysctls | length > 0
+
+# An emptied map removes the file. Values already loaded stay until they are set
+# back or the machine reboots.
+- name: Remove the extra kernel settings file when none are set
+  ansible.builtin.file:
+    path: /etc/sysctl.d/90-nebari-k3s.conf
+    state: absent
+  when: node_sysctls | length == 0
+
 - name: Reload sysctl settings
   ansible.builtin.command: sysctl --system
+
+# sysctl --system reports an unknown key without failing, so read each one back.
+- name: Check the extra kernel settings took effect
+  ansible.builtin.command: sysctl -n {{ item.key }}
+  loop: "{{ node_sysctls | dict2items }}"
+  register: node_sysctl_check
+  changed_when: false
+  failed_when: >-
+    node_sysctl_check.rc != 0
+    or (node_sysctl_check.stdout.split() | join(' ')) != ((item.value | string).split() | join(' '))
 
 # =====================================================================
 # (Optional) Disable SELinux
