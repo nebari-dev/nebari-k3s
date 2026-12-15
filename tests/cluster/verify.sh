@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a cluster built by the playbook from tests/cluster/inventory/hosts.ini.
 #
-#   tests/cluster/verify.sh cluster     nodes, pinned identity, labels, pod network, DNS
+#   tests/cluster/verify.sh cluster     nodes, pinned identity, kernel settings, labels, pod network, DNS
 #   tests/cluster/verify.sh rename      change OS hostnames, restart k3s, expect no new nodes
 #   tests/cluster/verify.sh diagnose    dump cluster and k3s service state (for failures)
 set -uo pipefail
@@ -58,6 +58,17 @@ check_identity() {
       || fail "$h: InternalIP is not $(ip_of "$h")"
   done
   ok "node-name and node-ip pinned on every node"
+}
+
+check_sysctls() {
+  local h
+  for h in "${ALL[@]}"; do
+    [ "$(on "$h" 'sysctl -n fs.inotify.max_user_instances')" = 1031 ] \
+      || fail "$h: node_sysctls value not applied"
+    on "$h" 'grep -qx "fs.inotify.max_user_instances = 1031" /etc/sysctl.d/90-nebari-k3s.conf' \
+      || fail "$h: node_sysctls value not persisted"
+  done
+  ok "node_sysctls applied and persisted on every node"
 }
 
 check_labels() {
@@ -144,7 +155,7 @@ diagnose() {
 
 fetch_kubeconfig
 case "${1:-cluster}" in
-  cluster)  check_nodes; check_identity; check_labels; check_network ;;
+  cluster)  check_nodes; check_identity; check_sysctls; check_labels; check_network ;;
   rename)   rename; check_network ;;
   diagnose) diagnose ;;
   *) echo "usage: $0 cluster|rename|diagnose" >&2; exit 2 ;;

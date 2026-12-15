@@ -10,6 +10,7 @@ Each job boots KVM virtual machines on the GitHub runner, then:
 2. Verifies the cluster:
    - every node is `Ready` and named as in the inventory;
    - `node-name` and `node-ip` are pinned on every node;
+   - a kernel setting given through `node_sysctls` is applied and persisted on every node;
    - node-group labels match the inventory groups;
    - a pod on every node can reach a pod on every other node, and service DNS resolves.
 3. Runs the playbook a second time and verifies again.

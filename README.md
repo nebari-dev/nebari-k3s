@@ -72,6 +72,7 @@ ansible-galaxy collection install -r requirements.yml
 | `k3s_pin_node_identity` | `true` | Pin each node's name and IP (see below) |
 | `k3s_node_name` | inventory hostname | Node name to pin |
 | `k3s_node_ip` | empty | Node IP to pin. Empty means the IPv4 address on `flannel_iface` |
+| `node_sysctls` | `{}` | Extra kernel settings to apply on every node (see below) |
 | `install_kube_vip` | `false` | Deploy kube-vip for a floating control-plane address |
 | `install_metallb` | `false` | Deploy MetalLB for `LoadBalancer` services |
 | `metal_lb_ip_range` | `192.168.10.191-192.168.10.199` | Address range MetalLB hands out |
@@ -86,6 +87,38 @@ k3s names a node after the machine's hostname. If the hostname changes later (fo
 To prevent that, the playbook writes `node-name` and `node-ip` to `/etc/rancher/k3s/config.yaml` before installing k3s. The node name is the inventory hostname unless you set `k3s_node_name`.
 
 On a cluster that already exists, the playbook refuses to pin a name that matches none of the machine's hostnames, because that would cause the re-registration it is meant to prevent. Set `k3s_node_name` per host to the name shown by `kubectl get nodes`, or set `k3s_pin_node_identity: false`.
+
+## Kernel settings
+
+`node_sysctls` is a map of kernel settings to apply on every node. The playbook writes them to `/etc/sysctl.d/90-nebari-k3s.conf`, loads them before installing k3s, and fails if a value does not take effect. Nothing is written while the map is empty.
+
+```yaml
+node_sysctls:
+  fs.inotify.max_user_instances: 1024
+```
+
+Emptying the map removes the file on the next run. Values already loaded stay until you set them back or reboot.
+
+### Containers that cannot signal their own processes (Ubuntu, AppArmor)
+
+On Ubuntu hosts where `kernel.apparmor_restrict_unprivileged_unconfined` is `1`, containers can end up running under the AppArmor label `cri-containerd.apparmor.d//&unconfined`. Processes with that label are denied signals to each other, even inside one container. Workloads that rely on such signals fail in ways that do not point at the host: PostgreSQL stops accepting connections ("too many clients already"), and images that start through `gosu` hang at startup and are restarted over and over.
+
+To confirm, look for denied signals in the kernel log on the node:
+
+```bash
+journalctl -k | grep 'apparmor="DENIED" operation="signal"'
+```
+
+Turning the restriction off lets containers run under the plain profile again:
+
+```yaml
+node_sysctls:
+  kernel.apparmor_restrict_unprivileged_unconfined: 0
+```
+
+This is a trade-off, not a free fix. The setting is a hardening measure that stops an unprivileged process without an AppArmor profile from switching itself to a more permissive one, and security benchmarks such as CIS expect it to be on. Ubuntu's separate restriction on unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns`) is not affected.
+
+On a cluster that is already running, containers keep the label they started with. Recreate the affected pods after the setting changes.
 
 ## Node labels
 

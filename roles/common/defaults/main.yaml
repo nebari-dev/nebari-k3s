@@ -19,3 +19,14 @@ k3s_node_name: "{{ inventory_hostname }}"
 # determined, otherwise leave node-ip out and let k3s choose. Pinning matters when
 # the interface carries more than one address (for example a kube-vip VIP).
 k3s_node_ip: ""
+
+#################################
+# Kernel settings
+#################################
+
+# Extra kernel settings (sysctls) to apply on every node, as a map of name to
+# value. They are written to /etc/sysctl.d/90-nebari-k3s.conf and loaded before
+# k3s is installed. Empty = nothing is written. Example:
+#   node_sysctls:
+#     fs.inotify.max_user_instances: 1024
+node_sysctls: {}
